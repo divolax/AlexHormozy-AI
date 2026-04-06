@@ -1,0 +1,14 @@
+.git
+.gitignore
+.venv
+.planning
+.chroma
+tmp
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+*.log
+data
+ops/*.dump
+ops/*.tar.gz

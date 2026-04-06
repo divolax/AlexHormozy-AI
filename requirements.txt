@@ -1,0 +1,10 @@
+﻿openai>=1.75.0
+chromadb>=0.5.23
+python-dotenv>=1.0.1
+requests>=2.32.3
+youtube-transcript-api>=0.6.2
+tiktoken>=0.8.0
+yt-dlp>=2026.3.17
+gradio>=5.25.0
+python-telegram-bot>=22.0
+psycopg[binary]>=3.2.6
