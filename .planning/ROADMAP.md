@@ -16,6 +16,9 @@
 | 6 | Browser UI | Add reusable advisor core and local browser chat UI | UI-01, UI-02, UI-03, UI-04, DEV-04 |
 | 7 | Telegram Bot | Add Telegram delivery channel over the same advisor core | TLG-01, TLG-02, TLG-03, DEV-05 |
 | 8 | VPS Deployment & Memory | Deploy Telegram bot on a cheap VPS with durable user memory and repeatable ops | OPS-01, OPS-02, OPS-03, OPS-04, TLG-04 |
+| 9 | Retrieval Foundations | Improve chunking and metadata so later quality upgrades have a stronger evidence layer | QLT-01, QLT-02, QLT-03 |
+| 10 | Answer Protocol Upgrade | Make answers more operator-style, personalized, and clarification-aware without changing channel adapters | QLT-04, QLT-05 |
+| 11 | Smarter Retrieval | Add hybrid retrieval, routing, and reranking on top of the richer index | QLT-06, QLT-07 |
 
 ## Phase Details
 
@@ -101,6 +104,46 @@ Status:
 - Russian Telegram UX, voice/audio transcription, Postgres-backed chat memory, and compact per-user profile memory are live.
 - Deploy/runbook flow now explicitly requires Docker container verification, not only host file verification.
 
+### Phase 9: Retrieval Foundations
+Goal: Improve evidence quality with tighter chunking and richer metadata before adding more expensive retrieval or model logic.
+
+Success Criteria:
+1. Index build produces smaller, cleaner chunks by default.
+2. Chunk metadata includes topic, source type, duration, publish date, and chunk-level signals.
+3. Existing answer surfaces keep working after re-indexing.
+4. The retrieval layer is ready for curated corpus expansion and smarter candidate selection.
+
+Status:
+- Started on 2026-04-07 from the live VPS baseline.
+- Indexing work now includes richer chunk metadata and smaller default chunk targets.
+
+### Phase 10: Answer Protocol Upgrade
+Goal: Improve answer specificity with a stronger operator-style answer shape, targeted clarification behavior, and better use of saved user context.
+
+Success Criteria:
+1. `quick / standard / deep` answers follow stronger structured protocols.
+2. Underspecified questions can trigger one targeted clarification instead of a generic answer.
+3. Personalization uses saved business context without forking logic across adapters.
+4. CLI, UI, and Telegram all keep using the same advisor core contract.
+
+Status:
+- Implemented on 2026-04-07 in the shared runtime layer.
+- CLI, UI, and Telegram were updated only as thin adapters for clarification-aware responses.
+
+### Phase 11: Smarter Retrieval
+Goal: Improve evidence precision by combining dense retrieval with keyword retrieval, topic routing, and lightweight reranking.
+
+Success Criteria:
+1. Runtime retrieval is no longer dense-only.
+2. Topic-aware routing can bias candidate selection toward the right business domain.
+3. Final prompt context is assembled from reranked candidates, not raw dense top-k alone.
+4. Retrieval precision improves without breaking the shared advisor core contract.
+
+Status:
+- Implemented on 2026-04-07 in `src/advisor_core.py`.
+- Hybrid retrieval is live, but curated corpus expansion is currently blocked by YouTube `HTTP 429` on caption fetches for most new videos.
+- Current focus is precision tuning and validation on the already successful transcript corpus.
+
 ## Dependency Order
 
 1. Phase 1 -> required by all.
@@ -110,6 +153,8 @@ Status:
 5. Phase 4 -> required by Phase 6.
 6. Phase 6 -> optional for Phase 7, but shared core from Phase 4 is required.
 7. Phase 7 -> required by Phase 8.
+8. Phase 9 -> required by Phases 10 and 11.
+9. Phase 10 -> complements Phase 11 but does not block ingestion/index improvements.
 
 ---
-*Last updated: 2026-04-07 after completing Phase 8 deployment and persistent memory*
+*Last updated: 2026-04-07 after Phase 11 retrieval upgrades and validation updates*

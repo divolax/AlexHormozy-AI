@@ -10,6 +10,7 @@ import tiktoken
 from openai import OpenAI
 
 from src.common import read_jsonl, write_jsonl
+from src.content_taxonomy import classify_topics, duration_bucket, infer_source_type, rank_topics
 from src.settings import get_optional_env, get_required_env
 
 
@@ -26,8 +27,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--chunks-output", default="data/chunks.jsonl", help="Output chunks JSONL.")
     parser.add_argument("--persist-dir", default=".chroma", help="Chroma persist directory.")
     parser.add_argument("--collection", default="hormozi", help="Chroma collection name.")
-    parser.add_argument("--chunk-size", type=int, default=500, help="Chunk size in tokens.")
-    parser.add_argument("--overlap", type=int, default=100, help="Chunk overlap in tokens.")
+    parser.add_argument("--chunk-size", type=int, default=260, help="Target chunk size in tokens.")
+    parser.add_argument("--min-chunk-size", type=int, default=220, help="Minimum chunk size in tokens.")
+    parser.add_argument("--max-chunk-size", type=int, default=320, help="Maximum chunk size in tokens.")
+    parser.add_argument("--overlap", type=int, default=60, help="Chunk overlap in tokens.")
     parser.add_argument("--embedding-batch", type=int, default=64, help="Embedding batch size.")
     parser.add_argument("--reset", action="store_true", help="Reset collection before indexing.")
     return parser.parse_args()
@@ -37,7 +40,97 @@ def token_count(encoding: tiktoken.Encoding, text: str) -> int:
     return len(encoding.encode(text))
 
 
-def chunk_segments(record: dict[str, Any], encoding: tiktoken.Encoding, chunk_size: int, overlap: int) -> list[Chunk]:
+def is_sentence_boundary(text: str) -> bool:
+    return text.rstrip().endswith((".", "!", "?", '"', "'"))
+
+
+def serialize_topics(topics: list[str]) -> str:
+    return ",".join(topics)
+
+
+def normalize_topics(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(",") if item.strip()]
+    return []
+
+
+def merge_topics(*topic_lists: list[str], limit: int = 6) -> list[str]:
+    merged: list[str] = []
+    seen: set[str] = set()
+    for topic_list in topic_lists:
+        for topic in topic_list:
+            normalized = str(topic).strip()
+            if not normalized or normalized in seen:
+                continue
+            merged.append(normalized)
+            seen.add(normalized)
+            if len(merged) >= limit:
+                return merged
+    return merged
+
+
+def build_chunk_metadata(
+    record: dict[str, Any],
+    selected: list[dict[str, Any]],
+    chunk_id: str,
+    chunk_index: int,
+    chunk_text: str,
+    chunk_token_count: int,
+) -> dict[str, Any]:
+    start_sec = float(selected[0].get("start", 0.0))
+    last_segment = selected[-1]
+    end_sec = float(last_segment.get("start", 0.0)) + float(last_segment.get("duration", 0.0))
+    duration_sec = int(record.get("duration_sec", 0) or 0)
+    title = str(record.get("title", ""))
+    description = str(record.get("description", ""))
+    record_topics = normalize_topics(record.get("topic_labels")) or rank_topics(
+        title,
+        description,
+        str(record.get("text", "")),
+        limit=6,
+    )
+    chunk_topics = rank_topics(chunk_text, title, description, limit=6)
+    topics = merge_topics(chunk_topics, record_topics)
+    topic_primary = chunk_topics[0] if chunk_topics else (record_topics[0] if record_topics else "")
+
+    return {
+        "video_id": record["video_id"],
+        "title": title,
+        "url": record.get("url", ""),
+        "published_at": record.get("published_at", ""),
+        "channel_title": record.get("channel_title", ""),
+        "start_sec": start_sec,
+        "end_sec": end_sec,
+        "chunk_id": chunk_id,
+        "chunk_index": chunk_index,
+        "chunk_token_count": chunk_token_count,
+        "segment_count": len(selected),
+        "duration_sec": duration_sec,
+        "duration_bucket": record.get("duration_bucket", "") or duration_bucket(duration_sec),
+        "source_type": record.get("source_type", "") or infer_source_type(title, description, duration_sec),
+        "topic_labels": serialize_topics(topics),
+        "topic_primary": topic_primary,
+        "record_topic_labels": serialize_topics(record_topics),
+        "chunk_topic_labels": serialize_topics(chunk_topics),
+        "provider": record.get("provider", ""),
+        "transcript_source": record.get("transcript_source", ""),
+        "corpus_source": record.get("corpus_source", ""),
+        "merge_policy": record.get("merge_policy", ""),
+        "merge_overlap": bool(record.get("merge_overlap", False)),
+        "merge_reason": record.get("merge_reason", ""),
+    }
+
+
+def chunk_segments(
+    record: dict[str, Any],
+    encoding: tiktoken.Encoding,
+    chunk_size: int,
+    min_chunk_size: int,
+    max_chunk_size: int,
+    overlap: int,
+) -> list[Chunk]:
     segments: list[dict[str, Any]] = record.get("segments", [])
     if not segments:
         return []
@@ -54,30 +147,43 @@ def chunk_segments(record: dict[str, Any], encoding: tiktoken.Encoding, chunk_si
 
         while end_index < len(segments):
             next_tokens = tokens_per_segment[end_index]
-            if end_index > start_index and running_tokens + next_tokens > chunk_size:
+            projected_tokens = running_tokens + next_tokens
+            if end_index > start_index and projected_tokens > max_chunk_size:
                 break
-            running_tokens += next_tokens
+
+            running_tokens = projected_tokens
             end_index += 1
-            if running_tokens >= chunk_size:
+            segment_text = str(segments[end_index - 1].get("text", ""))
+
+            if running_tokens >= chunk_size and is_sentence_boundary(segment_text):
+                break
+            if running_tokens >= max_chunk_size:
+                break
+            if running_tokens >= min_chunk_size and end_index < len(segments):
+                next_segment_text = str(segments[end_index].get("text", ""))
+                if is_sentence_boundary(segment_text) and next_segment_text[:1].isupper():
+                    break
+            if running_tokens >= chunk_size and end_index >= len(segments):
                 break
 
         selected = segments[start_index:end_index]
         text = " ".join(seg.get("text", "") for seg in selected).strip()
         if text:
-            start_sec = float(selected[0].get("start", 0.0))
             video_id = record["video_id"]
             chunk_id = f"{video_id}:{chunk_index:05d}"
+            chunk_token_count = sum(tokens_per_segment[start_index:end_index])
             chunks.append(
                 Chunk(
                     id=chunk_id,
                     text=text,
-                    metadata={
-                        "video_id": video_id,
-                        "title": record.get("title", ""),
-                        "url": record.get("url", ""),
-                        "start_sec": start_sec,
-                        "chunk_id": chunk_id,
-                    },
+                    metadata=build_chunk_metadata(
+                        record,
+                        selected,
+                        chunk_id,
+                        chunk_index,
+                        text,
+                        chunk_token_count,
+                    ),
                 )
             )
             chunk_index += 1
@@ -102,6 +208,10 @@ def batched(items: list[Any], size: int) -> list[list[Any]]:
 
 def main() -> None:
     args = parse_args()
+    if args.min_chunk_size > args.chunk_size:
+        raise ValueError("--min-chunk-size must be <= --chunk-size")
+    if args.chunk_size > args.max_chunk_size:
+        raise ValueError("--chunk-size must be <= --max-chunk-size")
 
     transcripts = read_jsonl(args.input)
     ok_records = [row for row in transcripts if row.get("status") == "ok" and row.get("segments")]
@@ -112,7 +222,16 @@ def main() -> None:
 
     all_chunks: list[Chunk] = []
     for record in ok_records:
-        all_chunks.extend(chunk_segments(record, encoding, args.chunk_size, args.overlap))
+        all_chunks.extend(
+            chunk_segments(
+                record,
+                encoding,
+                args.chunk_size,
+                args.min_chunk_size,
+                args.max_chunk_size,
+                args.overlap,
+            )
+        )
 
     if not all_chunks:
         raise ValueError("No chunks generated from transcripts.")

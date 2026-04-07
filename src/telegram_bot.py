@@ -226,6 +226,8 @@ def render_help() -> str:
         "/reset - сбросить текущую сессию, не удаляя профиль\n\n"
         f"Режим по умолчанию: {render_mode('standard')} (standard)\n"
         f"Доступные режимы: {mode_list}\n\n"
+        "Основной ответ строится по транскриптам и цитируется таймкодами. "
+        "Если для пользы нужен общий рыночный контекст, я добавляю его отдельно и явно помечаю как общие знания модели.\n"
         "Я храню только компактную память по этому чату: последние сообщения и основные факты о бизнесе.\n"
         "Можно отправлять обычный текст, голосовые сообщения и аудиофайлы. "
         "Я расшифрую аудио и отвечу текстом."
@@ -263,7 +265,8 @@ def render_intro(session: ChatSession) -> str:
     return (
         "Hormozi Advisor готов.\n\n"
         f"Текущий режим: <b>{escape(render_mode(session.mode))}</b>\n"
-        "Я отвечаю на бизнес-вопросы по транскриптам видео Alex Hormozi и прикладываю источники с таймкодами.\n\n"
+        "Я отвечаю на бизнес-вопросы по транскриптам видео Alex Hormozi и прикладываю источники с таймкодами.\n"
+        "Если нужно, могу добавить короткое практическое дополнение на основе общих знаний модели, но отдельно от source-grounded части.\n\n"
         "Я также запоминаю основные факты о твоем бизнесе в рамках этого чата, чтобы не приходилось повторять контекст каждый раз.\n\n"
         "Можно писать текстом, отправлять голосовые сообщения и обычные аудиофайлы.\n\n"
         "Примеры вопросов:\n"
@@ -277,6 +280,7 @@ def render_intro(session: ChatSession) -> str:
 def render_capabilities(session: ChatSession) -> str:
     return (
         "Я помогаю с бизнес-вопросами на основе материалов Hormozi.\n\n"
+        "Основу ответа даю по цитируемым фрагментам. При необходимости могу отдельно добавить практический слой из общих знаний модели.\n\n"
         "Лучше всего подхожу для тем:\n"
         "- офферы и ценообразование\n"
         "- лидогенерация и продажи\n"
@@ -592,12 +596,19 @@ async def answer_question(
     if recognized_question is not None:
         parts.append(f"<b>Распознанный вопрос</b>\n{escape(recognized_question)}")
 
-    parts.append(
-        f"{escape(result.answer)}\n\n"
-        f"Режим: <b>{escape(render_mode(result.mode))}</b>\n"
-        f"Низкая уверенность: <b>{'да' if result.low_confidence else 'нет'}</b>\n\n"
-        f"<b>Источники</b>\n{render_sources_html(result.sources)}"
-    )
+    if result.needs_clarification:
+        parts.append(
+            f"{escape(result.answer)}\n\n"
+            f"Режим: <b>{escape(render_mode(result.mode))}</b>\n"
+            "Сначала дай одно уточнение, и я соберу источники по существу."
+        )
+    else:
+        parts.append(
+            f"{escape(result.answer)}\n\n"
+            f"Режим: <b>{escape(render_mode(result.mode))}</b>\n"
+            f"Низкая уверенность: <b>{'да' if result.low_confidence else 'нет'}</b>\n\n"
+            f"<b>Источники</b>\n{render_sources_html(result.sources)}"
+        )
     await reply_html(update, "\n\n".join(parts))
 
 

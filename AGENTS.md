@@ -23,6 +23,16 @@ Primary goal: answer business questions quickly with timestamped evidence.
 - Do not break existing PowerShell workflows.
 - All answers must stay source-grounded and cite timestamped clips.
 - Do not imply Alex Hormozi identity; keep it "inspired by", not impersonation.
+- Never overwrite transcript or catalog JSONL files without an automatic local backup.
+- All JSONL pipeline writes must go through `src.common.write_jsonl()` so backups and atomic writes stay enforced.
+- Partial reruns with `--limit`, `--resume`, or `--only-failed` must preserve untouched rows in the destination file.
+
+## Backup Protocol
+
+- Automatic backups for JSONL outputs are stored next to the target file under `_backups/<filename>/`.
+- Before restoring any backup, also snapshot the current target so rollback stays possible in both directions.
+- If a recovery or backfill run looks suspicious, write into a new output path first and only promote after verification.
+- For transcript recovery, prefer restoring from local free-only backups before reusing paid transcript artifacts.
 
 ## Extension Direction
 

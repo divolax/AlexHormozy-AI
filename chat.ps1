@@ -1,3 +1,8 @@
+param(
+    [string]$Collection = "hormozi",
+    [string]$PersistDir = ".chroma"
+)
+
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -12,8 +17,8 @@ if (-not (Test-Path $venvPython)) {
 Set-Location $projectRoot
 
 $mode = "standard"
-$collection = "hormozi"
-$persistDir = ".chroma"
+$collection = $Collection
+$persistDir = $PersistDir
 
 function Show-Help {
     Write-Host ""

@@ -1,0 +1,34 @@
+{
+  "events": [
+    {
+      "tStartMs": 0,
+      "dDurationMs": 1200,
+      "segs": [
+        {
+          "utf8": " Hello "
+        }
+      ]
+    },
+    {
+      "tStartMs": 1200,
+      "dDurationMs": 500,
+      "segs": [
+        {
+          "utf8": "[Music]"
+        }
+      ]
+    },
+    {
+      "tStartMs": 2000,
+      "dDurationMs": 1500,
+      "segs": [
+        {
+          "utf8": "Line 1\n"
+        },
+        {
+          "utf8": "Line 2"
+        }
+      ]
+    }
+  ]
+}

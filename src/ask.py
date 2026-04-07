@@ -52,6 +52,11 @@ def main() -> None:
 
     print("\n=== Answer ===\n")
     print(result.answer)
+    if result.needs_clarification:
+        print("\n=== Status ===\n")
+        print("Waiting for one clarifying detail before retrieval.")
+        return
+
     print("\n=== Sources ===\n")
     for source in render_sources_text(result.sources):
         print(source)

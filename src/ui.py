@@ -5,7 +5,7 @@ from functools import lru_cache
 
 import gradio as gr
 
-from src.advisor_core import HormoziAdvisor, MODE_CONFIG, SourceRef
+from src.advisor_core import AskResult, HormoziAdvisor, MODE_CONFIG, SourceRef
 
 
 def parse_args() -> argparse.Namespace:
@@ -23,7 +23,9 @@ def get_advisor(collection: str, persist_dir: str) -> HormoziAdvisor:
     return HormoziAdvisor(collection_name=collection, persist_dir=persist_dir)
 
 
-def render_sources_markdown(sources: list[SourceRef]) -> str:
+def render_sources_markdown(sources: list[SourceRef], needs_clarification: bool = False) -> str:
+    if needs_clarification:
+        return "_No sources yet. Waiting for one clarifying detail before retrieval._"
     if not sources:
         return "_Sources will appear here after the first answer._"
     return "\n".join(
@@ -33,13 +35,16 @@ def render_sources_markdown(sources: list[SourceRef]) -> str:
     )
 
 
-def build_reply(answer: str, source_markdown: str, mode: str, low_confidence: bool) -> str:
+def build_reply(result: AskResult, source_markdown: str) -> str:
+    if result.needs_clarification:
+        return f"{result.answer}\n\nMode: `{result.mode}`\n\nWaiting for one detail before pulling sources."
+
     confidence_note = (
         "\n\nLow-confidence retrieval. Treat this as directional and verify against the cited clips."
-        if low_confidence
+        if result.low_confidence
         else ""
     )
-    return f"{answer}\n\nMode: `{mode}`{confidence_note}\n\nSources:\n{source_markdown}"
+    return f"{result.answer}\n\nMode: `{result.mode}`{confidence_note}\n\nSources:\n{source_markdown}"
 
 
 def submit_question(
@@ -54,8 +59,8 @@ def submit_question(
 
     advisor = get_advisor(collection, persist_dir)
     result = advisor.ask(question=question, mode_name=mode)
-    source_markdown = render_sources_markdown(result.sources)
-    reply = build_reply(result.answer, source_markdown, result.mode, result.low_confidence)
+    source_markdown = render_sources_markdown(result.sources, needs_clarification=result.needs_clarification)
+    reply = build_reply(result, source_markdown)
 
     updated_history = list(history or [])
     updated_history.append({"role": "user", "content": question.strip()})
@@ -94,7 +99,7 @@ def build_app(collection: str, persist_dir: str) -> gr.Blocks:
             gr.Markdown(
                 """
                 # Hormozi Advisor
-                Local RAG chat over Alex Hormozi transcripts.
+                Local RAG chat over Alex Hormozi transcripts with an optional clearly labeled model-knowledge layer.
                 """,
                 elem_classes=["title-block"],
             )
